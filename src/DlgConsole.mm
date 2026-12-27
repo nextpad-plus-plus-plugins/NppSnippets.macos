@@ -1024,9 +1024,14 @@ static void ApplyListboxTheme()
 	CGFloat h = self.bounds.size.height;
 	SnpPanelController *c = s_panel;
 	if (!c) return;
-	c.combo.frame  = NSMakeRect(0, 0, w, 25);
-	c.filter.frame = NSMakeRect(0, 25 + SPACER, w, 24);
-	CGFloat listY = 25 + SPACER + 24 + SPACER;
+	// Library combo and filter share one row (Andrey's visual pass):
+	// the combo takes half the width, the filter the rest.
+	CGFloat comboW = MAX(120, w * 0.5 - SPACER / 2);
+	if (comboW > w) comboW = w;
+	c.combo.frame  = NSMakeRect(0, 0, comboW, 25);
+	c.filter.frame = NSMakeRect(comboW + SPACER, 1,
+	                            MAX(0, w - comboW - SPACER), 24);
+	CGFloat listY = 25 + SPACER;
 	c.scroll.frame = NSMakeRect(0, listY, w, MAX(0, h - listY));
 }
 @end
