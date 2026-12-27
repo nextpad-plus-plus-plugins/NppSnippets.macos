@@ -27,8 +27,51 @@
 #include "DlgConsole.h"
 #include "SnippetsDialogs.h"
 #include "Options.h"
+#include "NppOptions.h"
 
 #include <dlfcn.h>
+
+/////////////////////////////////////////////////////////////////////////////
+// List zoom (Cmd+/Cmd-/Cmd0): size persisted in NppSnippets.ini [Mac].
+
+class SnpMacPrefs : public NppOptions
+{
+public:
+	int  GetListFontSize() noexcept { return GetInt(L"Mac", L"ListFontSize", 0); }
+	void SetListFontSize(int v) noexcept { WriteInt(L"Mac", L"ListFontSize", v); }
+};
+
+static const CGFloat SNP_LIST_FONT_DEFAULT = 13;
+static CGFloat s_listFontSize = 0;   // 0 = not loaded yet
+
+static CGFloat snpListFontSize()
+{
+	if (s_listFontSize <= 0)
+	{
+		SnpMacPrefs prefs;
+		int saved = prefs.GetListFontSize();
+		s_listFontSize = (saved >= 9 && saved <= 28) ? saved : SNP_LIST_FONT_DEFAULT;
+	}
+	return s_listFontSize;
+}
+
+static void snpApplyListZoom(NSTableView *table)
+{
+	table.rowHeight = snpListFontSize() + 6;
+	[table reloadData];
+}
+
+static void snpZoomList(NSTableView *table, int delta)
+{
+	CGFloat size = (delta == 0) ? SNP_LIST_FONT_DEFAULT : snpListFontSize() + delta;
+	size = MAX(9, MIN(28, size));
+	if (size == s_listFontSize && delta != 0)
+		return;
+	s_listFontSize = size;
+	SnpMacPrefs prefs;
+	prefs.SetListFontSize((int)size);
+	snpApplyListZoom(table);
+}
 
 @class SnpPanelController;
 
@@ -1036,6 +1079,24 @@ static void ApplyListboxTheme()
 @end
 
 @implementation SnpTableView
+- (BOOL)performKeyEquivalent:(NSEvent *)event
+{
+	// Cmd+ / Cmd- / Cmd0 zoom the snippet list (before the host's own
+	// editor-zoom menu equivalents, while the list has focus).
+	if ((event.modifierFlags & NSEventModifierFlagCommand) &&
+	    !(event.modifierFlags & (NSEventModifierFlagControl | NSEventModifierFlagOption)))
+	{
+		NSString *chars = event.charactersIgnoringModifiers;
+		if (chars.length == 1)
+		{
+			unichar ch = [chars characterAtIndex:0];
+			if (ch == '+' || ch == '=') { snpZoomList(self, +1); return YES; }
+			if (ch == '-')              { snpZoomList(self, -1); return YES; }
+			if (ch == '0')              { snpZoomList(self,  0); return YES; }
+		}
+	}
+	return [super performKeyEquivalent:event];
+}
 - (void)keyDown:(NSEvent *)event
 {
 	// Was the Enter-key pressed?
@@ -1107,6 +1168,7 @@ static void ApplyListboxTheme()
 		table.target = self;
 		table.allowsEmptySelection = YES;
 		table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
+		table.rowHeight = snpListFontSize() + 6;   // restore the saved zoom
 		scroll.documentView = table;
 		[root addSubview:scroll];
 		self.scroll = scroll;
@@ -1270,6 +1332,7 @@ static void ApplyListboxTheme()
 		cell.textField.stringValue =
 			[NSString stringWithUTF8String:NppUtf8FromW(name ? name : L"").c_str()] ?: @"";
 		cell.textField.textColor = self.listFore ?: NSColor.textColor;
+		cell.textField.font = [NSFont systemFontOfSize:snpListFontSize()];
 	}
 	return cell;
 }
